@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Torneo de pádel · Resultados en directo</title>
+  <meta name="description" content="Resultados en directo del torneo de pádel: canchas, grupos, semifinales y final.">
+  <meta name="theme-color" content="#1d4e9e">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/estilos.css">
+</head>
+<body>
+  <!-- Toda la página se dibuja aquí desde js/app.js -->
+  <div id="root">
+    <header class="top"><div class="wrap"><h1>Torneo de pádel</h1><p class="sub">Cargando resultados…</p></div></header>
+  </div>
+  <div id="toast" role="status"></div>
+
+  <!-- Librería de Supabase -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+  <!-- Tu configuración (URL y clave de Supabase) -->
+  <script src="js/config.js"></script>
+  <!-- La aplicación -->
+  <script src="js/app.js"></script>
+</body>
+</html>
