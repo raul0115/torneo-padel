@@ -120,3 +120,5 @@ update partidos set pareja_a=null, pareja_b=null where fase in ('semi1','semi2')
 **¿Cambiar colores?** En `css/estilos.css`, arriba del todo: `--court` (azul) y `--ball` (amarillo).
 
 **Plan gratuito de Supabase:** si el proyecto pasa una semana sin uso, se pausa. Se reactiva desde el panel de Supabase con un clic.
+
+**¿Cambiaste `app.js`, `config.js` o `estilos.css`?** En `index.html` cambia el número `?v=...` de esas líneas (por ejemplo, pon la fecha y la hora). Así los móviles cargan la versión nueva al instante, sin esperar a que caduque la caché.
