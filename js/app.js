@@ -54,6 +54,8 @@
   let conectado = true;
   let esAdmin = false;
   let pestaña = leer("pestana") || "";
+  let filtroDia = "";       // "", "viernes", "sabado" o "domingo"
+  let filtroPareja = "";    // id de la pareja elegida
   let panel = null;        // panel abierto: {tipo:'login'|'partido'|'parejas'|'semis', ...}
   let errorLogin = "";
   let pendienteRedibujar = false;
@@ -216,19 +218,40 @@
     return '<article class="court"><h2>Cancha ' + n + "</h2>" + cuerpo + "</article>";
   }
 
+  // ---------- Filtros (día y pareja) ----------
+  const DIAS_FILTRO = [["", "Todos"], ["viernes", "Vie"], ["sabado", "Sáb"], ["domingo", "Dom"]];
+  function pasaFiltro(m) {
+    if (filtroDia && m.dia !== filtroDia) return false;
+    if (filtroPareja) { const [a, b] = equipos(m); if (a !== filtroPareja && b !== filtroPareja) return false; }
+    return true;
+  }
+  function htmlFiltros(cat) {
+    const ops = grupos(cat).map((g) => '<optgroup label="Grupo ' + esc(g) + '">' +
+      parejasDe(cat, g).map((p) => '<option value="' + esc(p.id) + '"' + (p.id === filtroPareja ? " selected" : "") + ">" + esc(p.nombre) + "</option>").join("") +
+      "</optgroup>").join("");
+    return '<div class="filtros"><div class="chips" role="group" aria-label="Filtrar por día">' +
+      DIAS_FILTRO.map(([v, t]) => '<button type="button" class="chip" data-dia="' + v + '" aria-pressed="' + (v === filtroDia) + '">' + t + "</button>").join("") +
+      '</div><select class="fpareja" data-filtro-pareja aria-label="Filtrar por pareja"><option value="">👥 Todas las parejas</option>' + ops + "</select>" +
+      (filtroDia || filtroPareja ? '<button type="button" class="limpiar" data-limpiar>✕ Quitar filtros</button>' : "") + "</div>";
+  }
+  const sinPartidos = '<p class="vacio">No hay partidos con este filtro.</p>';
+
   function vistaCategoria(cat) {
     const c = categoria(cat);
     const hayResultados = datos.partidos.some((m) => m.categoria === cat && m.fase === "grupo" && m.estado === "finalizado");
     const clasificados = new Set(hayResultados ? cruces(cat).flat().map((f) => f.id) : []);
+    const grupoPareja = filtroPareja && pareja(filtroPareja) ? pareja(filtroPareja).grupo : "";
 
-    let h = '<h2>Fase de grupos</h2><div class="grps">' + grupos(cat).map((g) => {
+    let h = htmlFiltros(cat) + '<h2>Fase de grupos</h2><div class="grps">' + grupos(cat).filter((g) => !grupoPareja || g === grupoPareja).map((g) => {
       const tabla = clasificacion(cat, g);
-      const ms = partidosDe(cat, g).sort(porHora);
-      const terminado = ms.length && ms.every((m) => m.estado === "finalizado");
+      const todos = partidosDe(cat, g);
+      const ms = todos.filter(pasaFiltro).sort(porHora);
+      const terminado = todos.length && todos.every((m) => m.estado === "finalizado");
+      const clase = (f) => [clasificados.has(f.id) ? "q" : "", f.id === filtroPareja ? "sel" : ""].filter(Boolean).join(" ");
       return '<section class="grp"><h3>Grupo ' + esc(g) + (terminado ? '<span class="ok">Terminado</span>' : "") + "</h3>" +
         '<table><thead><tr><th>#</th><th>Pareja</th><th title="Partidos jugados">PJ</th><th title="Partidos ganados">PG</th><th title="Diferencia de sets">Sets</th><th title="Diferencia de games">Gm</th></tr></thead><tbody>' +
-        tabla.map((f, i) => "<tr" + (clasificados.has(f.id) ? ' class="q"' : "") + "><td>" + (i + 1) + "</td><td>" + esc(f.nombre) + "</td><td>" + f.pj + "</td><td>" + f.pg + "</td><td>" + conSigno(f.sf - f.sc) + "</td><td>" + conSigno(f.gf - f.gc) + "</td></tr>").join("") +
-        '</tbody></table><div class="ms">' + ms.map(tarjetaPartido).join("") + "</div></section>";
+        tabla.map((f, i) => "<tr" + (clase(f) ? ' class="' + clase(f) + '"' : "") + "><td>" + (i + 1) + "</td><td>" + esc(f.nombre) + "</td><td>" + f.pj + "</td><td>" + f.pg + "</td><td>" + conSigno(f.sf - f.sc) + "</td><td>" + conSigno(f.gf - f.gc) + "</td></tr>").join("") +
+        '</tbody></table><div class="ms">' + (ms.length ? ms.map(tarjetaPartido).join("") : sinPartidos) + "</div></section>";
     }).join("") + "</div>" +
       '<p class="note">' + (c.formato === "mejor_segundo" ? "Clasifican el primero de cada grupo y el mejor segundo." : "Clasifican los dos primeros de cada grupo.") +
       " La barra amarilla marca quién clasifica ahora mismo (provisional hasta que termine el grupo). Desempate: partidos ganados, diferencia de sets, diferencia de games y enfrentamiento directo.</p>";
@@ -236,11 +259,14 @@
     const s1 = partido(cat + "-semi1"), s2 = partido(cat + "-semi2"), fin = partido(cat + "-final");
     if (s1 && s2 && fin) {
       const campeon = ganadorId(fin);
+      const semis = [s1, s2].filter(pasaFiltro), finalOk = pasaFiltro(fin);
       h += "<h2>Semifinales y final</h2>" +
         (esAdmin ? '<p><button type="button" data-abrir="semis" data-cat="' + esc(cat) + '">Definir cruces de semifinales</button></p>' : "") +
-        '<div class="br"><div class="ms">' + tarjetaPartido(s1) + tarjetaPartido(s2) + '</div><div class="ms">' + tarjetaPartido(fin) +
-        (campeon ? '<div class="champ"><span>Campeones de ' + esc(c.nombre) + '</span><div class="big">' + esc(nombre(fin, campeon, 0)) + "</div></div>" : "") +
-        "</div></div>";
+        (semis.length || finalOk
+          ? '<div class="br"><div class="ms">' + semis.map(tarjetaPartido).join("") + '</div><div class="ms">' + (finalOk ? tarjetaPartido(fin) : "") +
+            (campeon ? '<div class="champ"><span>Campeones de ' + esc(c.nombre) + '</span><div class="big">' + esc(nombre(fin, campeon, 0)) + "</div></div>" : "") +
+            "</div></div>"
+          : sinPartidos);
     }
     return h;
   }
@@ -351,7 +377,7 @@
   // ---------- Eventos ----------
   root.addEventListener("click", async (e) => {
     if (e.target.matches("[data-fondo]")) { cerrar(); return; }
-    const b = e.target.closest("[data-pestana],[data-abrir],[data-cerrar],[data-salir],[data-auto],[data-recargar]");
+    const b = e.target.closest("[data-pestana],[data-abrir],[data-cerrar],[data-salir],[data-auto],[data-recargar],[data-dia],[data-limpiar]");
     if (!b) return;
     if ("recargar" in b.dataset) {
       b.disabled = true; b.textContent = "Actualizando…";
@@ -359,7 +385,9 @@
       toast(conectado ? "Resultados actualizados ✓" : "Sin conexión, inténtalo de nuevo", !conectado);
       return;
     }
-    if (b.dataset.pestana) { pestaña = b.dataset.pestana; guardar("pestana", pestaña); render(); return; }
+    if (b.dataset.pestana) { pestaña = b.dataset.pestana; filtroPareja = ""; guardar("pestana", pestaña); render(); return; }
+    if ("dia" in b.dataset) { filtroDia = b.dataset.dia; render(); return; }
+    if ("limpiar" in b.dataset) { filtroDia = ""; filtroPareja = ""; render(); return; }
     if ("cerrar" in b.dataset) { cerrar(); return; }
     if ("salir" in b.dataset) { await sb.auth.signOut(); esAdmin = false; panel = null; render(); toast("Has salido del modo organizador"); return; }
     if (b.dataset.abrir) { abrir({ tipo: b.dataset.abrir, id: b.dataset.id, cat: b.dataset.cat }); return; }
@@ -370,6 +398,9 @@
     }
   });
 
+  root.addEventListener("change", (e) => {
+    if (e.target.matches("[data-filtro-pareja]")) { filtroPareja = e.target.value; render(); }
+  });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && panel) cerrar(); });
   addEventListener("resize", ajustarBarra);
 

@@ -116,8 +116,8 @@ insert into public.torneo (id, nombre) values (1, 'Torneo de pádel')
 on conflict (id) do nothing;
 
 insert into public.categorias (id, nombre, formato, orden) values
-  ('6', '6ª categoría', 'dos_primeros',  1),
-  ('7', '7ª categoría', 'mejor_segundo', 2)
+  ('7', '7ª categoría', 'mejor_segundo', 1),
+  ('6', '6ª categoría', 'dos_primeros',  2)
 on conflict (id) do nothing;
 
 -- 6ª: grupo A de 4 parejas y grupo B de 3

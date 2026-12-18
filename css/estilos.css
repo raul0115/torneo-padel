@@ -106,3 +106,12 @@ footer button{margin-top:10px}
 .tag.prox{background:#fff;color:#1d4e9e}
 .tag.prox::before{display:none}
 .court .free{font-size:18px;opacity:.85;flex:0}
+.filtros{display:grid;gap:10px;padding:14px 0 2px}
+.chips{display:flex;gap:6px}
+.chip{flex:1;background:transparent;color:var(--ink);border:2px solid var(--line);border-radius:99px;min-height:44px;font-weight:700;font-size:15px;padding:6px 4px;width:auto}
+.chip[aria-pressed=true]{background:var(--ball);border-color:var(--ball);color:#0e1a2b}
+.fpareja{font-weight:600}
+.limpiar{justify-self:start;background:transparent;border:0;color:var(--ink);text-decoration:underline;min-height:36px;padding:0;font-weight:600;font-size:14px}
+tr.sel td{background:color-mix(in srgb,var(--ball) 35%,transparent)}
+.vacio{margin:0;padding:10px 12px;border:1px dashed var(--line);border-radius:8px;color:var(--mut);font-size:14px}
+@media(min-width:700px){.filtros{grid-template-columns:auto minmax(0,320px) auto;align-items:center}.chip{flex:0 0 auto;padding:6px 18px}}
