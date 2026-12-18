@@ -87,7 +87,7 @@ Comparte ese enlace con todo el mundo. 🎉
 
 **Entrar como organizador:** abajo del todo, en **Acceso organizador**, con el usuario `admin` y tu clave. Aparece una barra amarilla arriba.
 
-**Poner los nombres de las parejas:** barra amarilla → **Parejas y nombre**. Escribe cada pareja (por ejemplo `García / López`) y pulsa **Guardar nombres**. Ahí también cambias el nombre del torneo.
+**Poner los nombres de las parejas:** barra amarilla → **Parejas**. Escribe cada pareja (por ejemplo `García / López`) y pulsa **Guardar parejas**. El nombre del torneo se cambia con el botón **Nombre del torneo** o con el lápiz ✏️ junto al título.
 
 **Cargar un partido:** en cada partido pulsa **Editar partido**:
 - **Estado:** Pendiente · En juego · Finalizado

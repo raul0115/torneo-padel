@@ -115,3 +115,4 @@ footer button{margin-top:10px}
 tr.sel td{background:color-mix(in srgb,var(--ball) 35%,transparent)}
 .vacio{margin:0;padding:10px 12px;border:1px dashed var(--line);border-radius:8px;color:var(--mut);font-size:14px}
 @media(min-width:700px){.filtros{grid-template-columns:auto minmax(0,320px) auto;align-items:center}.chip{flex:0 0 auto;padding:6px 18px}}
+.lapiz{background:rgba(255,255,255,.15);border:1.5px solid rgba(255,255,255,.6);min-height:40px;min-width:40px;padding:0 8px;font-size:18px;vertical-align:middle;border-radius:10px;width:auto}

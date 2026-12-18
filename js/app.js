@@ -307,8 +307,11 @@
           "<fieldset><legend>Grupo " + esc(g) + "</legend>" + parejasDe(c.id, g).map((p) =>
             '<input name="p:' + esc(p.id) + '" value="' + esc(p.nombre) + '" placeholder="Ej.: García / López" aria-label="' + esc(c.nombre + " grupo " + g + " pareja " + p.posicion) + '">').join("") +
           "</fieldset>").join("")).join("") +
-        '<label>Nombre del torneo<input name="torneo" value="' + esc(datos.torneo.nombre) + '"></label>' +
-        acciones("Guardar nombres") + "</form>";
+        acciones("Guardar parejas") + "</form>";
+    } else if (panel.tipo === "nombre") {
+      f = '<form class="sheet" data-form="nombre">' + cabecera("Nombre del torneo") +
+        '<label>Nombre<input id="nm-t" name="torneo" value="' + esc(datos.torneo.nombre) + '" maxlength="80" required></label>' +
+        acciones("Guardar nombre") + "</form>";
     } else if (panel.tipo === "semis") {
       const cat = panel.cat, c = categoria(cat), s1 = partido(cat + "-semi1"), s2 = partido(cat + "-semi2");
       const ops = [["", "Por definir"]].concat(datos.parejas.filter((p) => p.categoria === cat).map((p) => [p.id, p.nombre + " (Grupo " + p.grupo + ")"]));
@@ -328,8 +331,9 @@
     if (!cargado) return;
     const cat = pestaña;
     root.innerHTML =
-      (esAdmin ? '<div class="abar"><div class="wrap"><strong>Modo organizador</strong><button type="button" data-abrir="parejas">Parejas y nombre</button><button type="button" data-salir>Salir</button></div></div>' : "") +
-      '<header class="top"><div class="wrap"><h1>' + esc(datos.torneo.nombre) + "</h1>" +
+      (esAdmin ? '<div class="abar"><div class="wrap"><strong>Modo organizador</strong><button type="button" data-abrir="parejas">Parejas</button><button type="button" data-abrir="nombre">Nombre del torneo</button><button type="button" data-salir>Salir</button></div></div>' : "") +
+      '<header class="top"><div class="wrap"><h1>' + esc(datos.torneo.nombre) +
+      (esAdmin ? ' <button type="button" class="lapiz" data-abrir="nombre" aria-label="Editar nombre del torneo">✏️</button>' : "") + "</h1>" +
       '<div class="subrow"><p class="sub">' + esc(CFG.SUBTITULO || "Resultados en directo") + '</p><button type="button" class="refresh" data-recargar>↻ Actualizar resultados</button></div>' +
       (conectado ? "" : '<p class="conn off">Sin conexión. Reintentando…</p>') +
       '<div class="courts">' + tarjetaCancha(1) + tarjetaCancha(2) + "</div></div></header>" +
@@ -351,6 +355,7 @@
     panel = p;
     render();
     if (p.tipo === "login") { const u = document.getElementById("lg-u"); if (u) u.focus(); }
+    if (p.tipo === "nombre") { const t = document.getElementById("nm-t"); if (t) { t.focus(); t.select(); } }
   }
   function cerrar() { panel = null; errorLogin = ""; render(); }
 
@@ -436,6 +441,7 @@
         const v = String(d.get("p:" + p.id) || "").trim().slice(0, 60);
         if (v && v !== p.nombre) cambios.push(sb.from("parejas").update({ nombre: v }).eq("id", p.id));
       }
+    } else if (tipo === "nombre") {
       const t = String(d.get("torneo") || "").trim().slice(0, 80);
       if (t && t !== datos.torneo.nombre) cambios.push(sb.from("torneo").update({ nombre: t }).eq("id", 1));
     } else if (tipo === "semis") {
