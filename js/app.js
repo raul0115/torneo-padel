@@ -199,20 +199,21 @@
       "</div>";
   }
 
+  // Tarjeta de cada cancha: el partido en juego o, si no hay, el próximo
   function tarjetaCancha(n) {
     const enCancha = datos.partidos.filter((m) => Number(m.cancha) === n);
     const ahora = enCancha.find((m) => m.estado === "en_juego");
-    const siguiente = enCancha.filter((m) => m.estado === "pendiente").sort(porHora)[0];
+    const proximo = enCancha.filter((m) => m.estado === "pendiente").sort(porHora)[0];
     const etiqueta = (m) => esc((categoria(m.categoria) || {}).nombre + " · " + titulo(m));
-    let sig = "Sin partidos asignados";
-    if (siguiente) {
-      const [a, b] = equipos(siguiente);
-      sig = etiqueta(siguiente) + (cuando(siguiente) ? " · " + esc(cuando(siguiente)) : "") + " — " +
-        esc(nombre(siguiente, a, 0)) + " vs " + esc(nombre(siguiente, b, 1));
+    let cuerpo;
+    if (ahora) {
+      cuerpo = '<span class="tag">En juego · ' + etiqueta(ahora) + '</span><div class="sb">' + filasMarcador(ahora) + "</div>";
+    } else if (proximo) {
+      cuerpo = '<span class="tag prox">Próximo' + (cuando(proximo) ? " · " + esc(cuando(proximo)) : "") + " · " + etiqueta(proximo) + '</span><div class="sb">' + filasMarcador(proximo) + "</div>";
+    } else {
+      cuerpo = '<p class="free">Sin partidos asignados</p>';
     }
-    return '<article class="court"><h2>Cancha ' + n + "</h2>" +
-      (ahora ? '<span class="tag">En juego · ' + etiqueta(ahora) + '</span><div class="sb">' + filasMarcador(ahora) + "</div>" : '<p class="free">Libre ahora</p>') +
-      '<p class="next"><strong>Siguiente:</strong> ' + sig + "</p></article>";
+    return '<article class="court"><h2>Cancha ' + n + "</h2>" + cuerpo + "</article>";
   }
 
   function vistaCategoria(cat) {
@@ -303,7 +304,7 @@
     root.innerHTML =
       (esAdmin ? '<div class="abar"><div class="wrap"><strong>Modo organizador</strong><button type="button" data-abrir="parejas">Parejas y nombre</button><button type="button" data-salir>Salir</button></div></div>' : "") +
       '<header class="top"><div class="wrap"><h1>' + esc(datos.torneo.nombre) + "</h1>" +
-      '<p class="sub">' + esc(CFG.SUBTITULO || "Resultados en directo") + "</p>" +
+      '<div class="subrow"><p class="sub">' + esc(CFG.SUBTITULO || "Resultados en directo") + '</p><button type="button" class="refresh" data-recargar>↻ Actualizar resultados</button></div>' +
       (conectado ? "" : '<p class="conn off">Sin conexión. Reintentando…</p>') +
       '<div class="courts">' + tarjetaCancha(1) + tarjetaCancha(2) + "</div></div></header>" +
       '<main class="wrap' + (esAdmin ? " has-abar" : "") + '"><nav class="tabs">' +
@@ -350,8 +351,14 @@
   // ---------- Eventos ----------
   root.addEventListener("click", async (e) => {
     if (e.target.matches("[data-fondo]")) { cerrar(); return; }
-    const b = e.target.closest("[data-pestana],[data-abrir],[data-cerrar],[data-salir],[data-auto]");
+    const b = e.target.closest("[data-pestana],[data-abrir],[data-cerrar],[data-salir],[data-auto],[data-recargar]");
     if (!b) return;
+    if ("recargar" in b.dataset) {
+      b.disabled = true; b.textContent = "Actualizando…";
+      await cargar();
+      toast(conectado ? "Resultados actualizados ✓" : "Sin conexión, inténtalo de nuevo", !conectado);
+      return;
+    }
     if (b.dataset.pestana) { pestaña = b.dataset.pestana; guardar("pestana", pestaña); render(); return; }
     if ("cerrar" in b.dataset) { cerrar(); return; }
     if ("salir" in b.dataset) { await sb.auth.signOut(); esAdmin = false; panel = null; render(); toast("Has salido del modo organizador"); return; }

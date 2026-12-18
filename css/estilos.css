@@ -99,3 +99,10 @@ footer button{margin-top:10px}
 .setup code{background:var(--bg);padding:2px 6px;border-radius:4px}
 .conn{font-size:13px;color:#cfe0ff;margin:0 0 10px}
 .conn.off{color:#ffd0c6}
+.subrow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:6px 0 14px}
+.subrow .sub{margin:0}
+.refresh{background:rgba(255,255,255,.14);border:1.5px solid rgba(255,255,255,.7);color:#fff;min-height:44px;padding:6px 16px;font-size:15px;border-radius:99px;width:auto}
+.refresh:disabled{opacity:.6}
+.tag.prox{background:#fff;color:#1d4e9e}
+.tag.prox::before{display:none}
+.court .free{font-size:18px;opacity:.85;flex:0}
