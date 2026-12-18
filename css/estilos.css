@@ -17,8 +17,7 @@ h1,h2,h3,.big{font-family:'Barlow Condensed',Inter,sans-serif;font-weight:800;li
 .sub{color:#cfe0ff;margin:6px 0 14px;font-size:15px}
 .courts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px;padding-bottom:16px}
 .court{position:relative;background:#2c66c6;border:3px solid #fff;border-radius:6px;padding:14px;min-height:190px;display:flex;flex-direction:column;gap:8px;color:#fff;overflow:hidden}
-.court::before{content:"";position:absolute;top:0;bottom:0;left:50%;border-left:3px dashed rgba(255,255,255,.3)}
-.court::after{content:"";position:absolute;left:18%;right:18%;top:50%;border-top:2px solid rgba(255,255,255,.22)}
+.court::before{content:"";position:absolute;top:0;bottom:0;left:50%;border-left:3px dashed rgba(255,255,255,.18)}
 .court>*{position:relative;z-index:1}
 @media(max-width:600px){.court{min-height:150px}.free{font-size:20px}}
 .court h2{font-size:30px}
@@ -34,7 +33,7 @@ h1,h2,h3,.big{font-family:'Barlow Condensed',Inter,sans-serif;font-weight:800;li
 .tr.win .tn{font-weight:700}
 .tr.win b{color:var(--court)}
 :root:not([data-theme=light]) .tr.win b{color:light-dark(var(--court),var(--ball))}
-.sb{background:rgba(6,20,50,.45);border-radius:6px;padding:2px 12px}
+.sb{background:rgba(6,20,50,.6);border-radius:6px;padding:2px 12px}
 .sb .tr{border-color:rgba(255,255,255,.25);font-size:18px}
 .sb .tr b{font:800 30px 'Barlow Condensed',sans-serif;color:#fff}
 .sb .tr.win b{color:var(--ball)}
