@@ -31,7 +31,7 @@ create table if not exists public.parejas (
 
 -- 4) Partidos
 --    fase:   'grupo', 'semi1', 'semi2', 'final'
---    dia:    'sabado' o 'domingo'
+--    dia:    'viernes', 'sabado' o 'domingo'
 --    estado: 'pendiente', 'en_juego', 'finalizado'
 --    sets:   marcador, ej. [["6","3"],["4","6"],["10","8"]]
 create table if not exists public.partidos (

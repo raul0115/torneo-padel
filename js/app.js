@@ -12,7 +12,7 @@
   const toastEl = document.getElementById("toast");
 
   // ---------- Textos y utilidades ----------
-  const DIAS = { sabado: "Sáb", domingo: "Dom" };
+  const DIAS = { viernes: "Vie", sabado: "Sáb", domingo: "Dom" };
   const ESTADOS = { pendiente: "Pendiente", en_juego: "En juego", finalizado: "Finalizado" };
   const FASES = { semi1: "Semifinal 1", semi2: "Semifinal 2", final: "Final" };
 
@@ -175,7 +175,7 @@
   }
 
   // ---------- Piezas de la página ----------
-  const orden = (m) => ({ sabado: "0", domingo: "1" }[m.dia] || "2") + (m.hora || "99:99") + String(m.orden).padStart(3, "0");
+  const orden = (m) => ({ viernes: "0", sabado: "1", domingo: "2" }[m.dia] || "3") + (m.hora || "99:99") + String(m.orden).padStart(3, "0");
   const porHora = (a, b) => orden(a).localeCompare(orden(b));
   const titulo = (m) => (m.fase === "grupo" ? "Grupo " + m.grupo : FASES[m.fase] || m.fase);
   const cuando = (m) => [DIAS[m.dia], m.hora ? String(m.hora).slice(0, 5) : ""].filter(Boolean).join(" ");
@@ -267,7 +267,7 @@
         '<div class="vs">' + esc(na) + ' <span style="color:var(--mut)">vs</span> ' + esc(nb) + "</div>" +
         "<label>Estado</label>" + botones("estado", [["pendiente", "Pendiente"], ["en_juego", "En juego"], ["finalizado", "Finalizado"]], m.estado) +
         "<label>Cancha</label>" + botones("cancha", [["", "Sin cancha"], ["1", "Cancha 1"], ["2", "Cancha 2"]], m.cancha) +
-        '<div class="f2"><label>Día' + desplegable("dia", [["", "—"], ["sabado", "Sábado"], ["domingo", "Domingo"]], m.dia) + "</label>" +
+        '<div class="f2"><label>Día' + desplegable("dia", [["", "—"], ["viernes", "Viernes"], ["sabado", "Sábado"], ["domingo", "Domingo"]], m.dia) + "</label>" +
         '<label>Hora<input type="time" name="hora" value="' + esc(m.hora ? String(m.hora).slice(0, 5) : "") + '"></label></div>' +
         '<div class="sets"><span>Marcador</span><span>Set 1</span><span>Set 2</span><span>Set 3</span>' +
         [na, nb].map((n, i) => '<span class="pn">' + esc(n) + "</span>" + [0, 1, 2].map((j) =>
