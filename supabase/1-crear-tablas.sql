@@ -12,7 +12,7 @@ create table if not exists public.torneo (
 
 -- 2) Categorías (6ª y 7ª)
 --    formato: 'mejor_segundo' = pasa el 1º de cada grupo + el mejor 2º
---             'dos_primeros'  = pasan el 1º y el 2º de cada grupo
+--             'dos_primeros'  = pasan el 1º y el 2º de cada grupo (6ª)
 create table if not exists public.categorias (
   id       text primary key,
   nombre   text not null,
@@ -116,45 +116,45 @@ insert into public.torneo (id, nombre) values (1, 'Torneo de pádel')
 on conflict (id) do nothing;
 
 insert into public.categorias (id, nombre, formato, orden) values
-  ('6', '6ª categoría', 'mejor_segundo', 1),
-  ('7', '7ª categoría', 'dos_primeros',  2)
+  ('6', '6ª categoría', 'dos_primeros',  1),
+  ('7', '7ª categoría', 'mejor_segundo', 2)
 on conflict (id) do nothing;
 
--- 6ª: 3 grupos de 3 parejas
+-- 6ª: grupo A de 4 parejas y grupo B de 3
 insert into public.parejas (id, categoria, grupo, posicion, nombre) values
-  ('6-A-1','6','A',1,'Pareja A1'), ('6-A-2','6','A',2,'Pareja A2'), ('6-A-3','6','A',3,'Pareja A3'),
+  ('6-A-1','6','A',1,'Pareja A1'), ('6-A-2','6','A',2,'Pareja A2'), ('6-A-3','6','A',3,'Pareja A3'), ('6-A-4','6','A',4,'Pareja A4'),
   ('6-B-1','6','B',1,'Pareja B1'), ('6-B-2','6','B',2,'Pareja B2'), ('6-B-3','6','B',3,'Pareja B3'),
-  ('6-C-1','6','C',1,'Pareja C1'), ('6-C-2','6','C',2,'Pareja C2'), ('6-C-3','6','C',3,'Pareja C3'),
--- 7ª: grupo A de 4 parejas y grupo B de 3
-  ('7-A-1','7','A',1,'Pareja A1'), ('7-A-2','7','A',2,'Pareja A2'), ('7-A-3','7','A',3,'Pareja A3'), ('7-A-4','7','A',4,'Pareja A4'),
-  ('7-B-1','7','B',1,'Pareja B1'), ('7-B-2','7','B',2,'Pareja B2'), ('7-B-3','7','B',3,'Pareja B3')
+-- 7ª: 3 grupos de 3 parejas
+  ('7-A-1','7','A',1,'Pareja A1'), ('7-A-2','7','A',2,'Pareja A2'), ('7-A-3','7','A',3,'Pareja A3'),
+  ('7-B-1','7','B',1,'Pareja B1'), ('7-B-2','7','B',2,'Pareja B2'), ('7-B-3','7','B',3,'Pareja B3'),
+  ('7-C-1','7','C',1,'Pareja C1'), ('7-C-2','7','C',2,'Pareja C2'), ('7-C-3','7','C',3,'Pareja C3')
 on conflict (id) do nothing;
 
 -- Partidos de grupo (todos contra todos) + semifinales y final
 insert into public.partidos (id, categoria, fase, grupo, orden, pareja_a, pareja_b) values
-  -- 6ª Grupo A
+  -- 6ª Grupo A (4 parejas)
   ('6-A-1v2','6','grupo','A',1,'6-A-1','6-A-2'),
-  ('6-A-1v3','6','grupo','A',2,'6-A-1','6-A-3'),
-  ('6-A-2v3','6','grupo','A',3,'6-A-2','6-A-3'),
+  ('6-A-3v4','6','grupo','A',2,'6-A-3','6-A-4'),
+  ('6-A-1v3','6','grupo','A',3,'6-A-1','6-A-3'),
+  ('6-A-2v4','6','grupo','A',4,'6-A-2','6-A-4'),
+  ('6-A-1v4','6','grupo','A',5,'6-A-1','6-A-4'),
+  ('6-A-2v3','6','grupo','A',6,'6-A-2','6-A-3'),
   -- 6ª Grupo B
   ('6-B-1v2','6','grupo','B',1,'6-B-1','6-B-2'),
   ('6-B-1v3','6','grupo','B',2,'6-B-1','6-B-3'),
   ('6-B-2v3','6','grupo','B',3,'6-B-2','6-B-3'),
-  -- 6ª Grupo C
-  ('6-C-1v2','6','grupo','C',1,'6-C-1','6-C-2'),
-  ('6-C-1v3','6','grupo','C',2,'6-C-1','6-C-3'),
-  ('6-C-2v3','6','grupo','C',3,'6-C-2','6-C-3'),
-  -- 7ª Grupo A (4 parejas)
+  -- 7ª Grupo A
   ('7-A-1v2','7','grupo','A',1,'7-A-1','7-A-2'),
-  ('7-A-3v4','7','grupo','A',2,'7-A-3','7-A-4'),
-  ('7-A-1v3','7','grupo','A',3,'7-A-1','7-A-3'),
-  ('7-A-2v4','7','grupo','A',4,'7-A-2','7-A-4'),
-  ('7-A-1v4','7','grupo','A',5,'7-A-1','7-A-4'),
-  ('7-A-2v3','7','grupo','A',6,'7-A-2','7-A-3'),
+  ('7-A-1v3','7','grupo','A',2,'7-A-1','7-A-3'),
+  ('7-A-2v3','7','grupo','A',3,'7-A-2','7-A-3'),
   -- 7ª Grupo B
   ('7-B-1v2','7','grupo','B',1,'7-B-1','7-B-2'),
   ('7-B-1v3','7','grupo','B',2,'7-B-1','7-B-3'),
   ('7-B-2v3','7','grupo','B',3,'7-B-2','7-B-3'),
+  -- 7ª Grupo C
+  ('7-C-1v2','7','grupo','C',1,'7-C-1','7-C-2'),
+  ('7-C-1v3','7','grupo','C',2,'7-C-1','7-C-3'),
+  ('7-C-2v3','7','grupo','C',3,'7-C-2','7-C-3'),
   -- Eliminatorias (las parejas se eligen desde la web)
   ('6-semi1','6','semi1',null,1,null,null),
   ('6-semi2','6','semi2',null,2,null,null),

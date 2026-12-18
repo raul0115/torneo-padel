@@ -100,8 +100,8 @@ Cuando lo marcas como **Finalizado**, la clasificación se recalcula sola.
 **Semifinales:** en cada categoría pulsa **Definir cruces de semifinales → Rellenar con la clasificación actual** y luego **Guardar cruces**. Puedes cambiar los cruces a mano si hace falta. La **final** se rellena sola con los ganadores.
 
 ### Reglas que aplica la web
-- **6ª:** pasa el 1º de cada grupo y el mejor 2º. El mejor 1º juega contra el mejor 2º; si son del mismo grupo, se cambia el cruce.
-- **7ª:** pasan 1º y 2º de cada grupo. Cruces: 1ºA vs 2ºB y 1ºB vs 2ºA.
+- **6ª** (grupo A de 4 y grupo B de 3): pasan 1º y 2º de cada grupo. Cruces: 1ºA vs 2ºB y 1ºB vs 2ºA.
+- **7ª** (3 grupos de 3): pasa el 1º de cada grupo y el mejor 2º. El mejor 1º juega contra el mejor 2º; si son del mismo grupo, se cambia el cruce.
 - **Desempate:** partidos ganados → diferencia de sets → diferencia de games → enfrentamiento directo.
 
 ---
