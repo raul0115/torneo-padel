@@ -1,7 +1,7 @@
 // =====================================================================
 //  TORNEO DE PÁDEL — aplicación
 //  Lee los datos de Supabase, dibuja la página y, si entras como
-//  organizador, permite editar parejas, partidos y semifinales.
+//  organizador, permite anotar parejas, crear el calendario y cargar puntos.
 //  Los cambios llegan en vivo a todos los móviles (Supabase Realtime).
 // =====================================================================
 (function () {
@@ -12,12 +12,10 @@
   const toastEl = document.getElementById("toast");
 
   // ---------- Textos y utilidades ----------
-  const DIAS = { viernes: "Vie", sabado: "Sáb", domingo: "Dom" };
-  const ESTADOS = { pendiente: "Pendiente", en_juego: "En juego", finalizado: "Finalizado" };
-  const FASES = { semi1: "Semifinal 1", semi2: "Semifinal 2", final: "Final" };
+  const PUNTOS = 21; // los puntos de las dos parejas suman siempre 21
+  const { opcionesPorPareja, crearCalendario, clasificar, jugado } = window.Americano;
 
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const soloNumeros = (v) => String(v || "").replace(/\D/g, "").slice(0, 2);
   const conSigno = (n) => (n > 0 ? "+" + n : String(n));
   const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
   const leer = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
@@ -49,300 +47,196 @@
   const sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
 
   // ---------- Estado de la aplicación ----------
-  const datos = { torneo: { nombre: "Torneo de pádel" }, categorias: [], parejas: [], partidos: [] };
+  const PESTANAS = [["tabla", "Clasificación"], ["partidos", "Partidos"], ["parejas", "Parejas"]];
+  const datos = { torneo: { nombre: "Torneo de pádel", canchas: 2 }, parejas: [], partidos: [] };
   let cargado = false;
   let conectado = true;
   let esAdmin = false;
-  let pestaña = leer("pestana") || "";
-  let filtroDia = "";       // "", "viernes", "sabado" o "domingo"
-  let filtroPareja = "";    // id de la pareja elegida
-  let panel = null;        // panel abierto: {tipo:'login'|'partido'|'parejas'|'semis', ...}
-  let errorLogin = "";
-  let pendienteRedibujar = false;
+  let pestana = PESTANAS.some(([v]) => v === leer("pestana")) ? leer("pestana") : "tabla";
+  let filtroPareja = 0;    // id de la pareja elegida
+  let panel = null;        // panel abierto: {tipo:'login'|'nombre'|'pareja'|'calendario'|'puntos'|'confirmar', ...}
 
   // ---------- Cargar datos de Supabase ----------
   async function cargar() {
-    const [t, c, p, m] = await Promise.all([
+    const [t, p, m] = await Promise.all([
       sb.from("torneo").select("*").eq("id", 1).maybeSingle(),
-      sb.from("categorias").select("*").order("orden"),
-      sb.from("parejas").select("*").order("categoria").order("grupo").order("posicion"),
-      sb.from("partidos").select("*").order("orden"),
+      sb.from("americano_parejas").select("*").order("id"),
+      sb.from("americano_partidos").select("*").order("turno").order("cancha"),
     ]);
-    const error = t.error || c.error || p.error || m.error;
+    const error = t.error || p.error || m.error;
     if (error) {
       conectado = false;
       if (!cargado) {
         root.innerHTML =
           '<header class="top"><div class="wrap"><h1>Torneo de pádel</h1></div></header><main class="wrap"><div class="setup"><h2>No se pudieron cargar los datos</h2><p>' +
-          esc(error.message) + "</p><p>Revisa que ejecutaste <code>supabase/1-crear-tablas.sql</code> y que la URL y la clave de <code>js/config.js</code> son correctas.</p></div></main>";
-      }
+          esc(error.message) + "</p><p>Revisa que ejecutaste <code>supabase/3-americano.sql</code> y que la URL y la clave de <code>js/config.js</code> son correctas.</p></div></main>";
+      } else dibujar();
       return;
     }
     conectado = true;
     if (t.data) datos.torneo = t.data;
-    datos.categorias = c.data || [];
-    datos.parejas = p.data || [];
-    datos.partidos = m.data || [];
-    if (!datos.categorias.some((x) => x.id === pestaña)) pestaña = datos.categorias[0] ? datos.categorias[0].id : "";
+    datos.parejas = p.data;
+    datos.partidos = m.data;
+    if (!pareja(filtroPareja)) filtroPareja = 0;
     cargado = true;
     dibujar();
   }
 
-  // Si hay un panel abierto no redibujamos (para no borrar lo que estás escribiendo)
-  function dibujar() {
-    if (panel && panel.tipo !== "login") { pendienteRedibujar = true; return; }
-    render();
-  }
+  // Si hay un panel abierto no redibujamos (para no borrar lo que estás escribiendo).
+  // Al cerrarlo se dibuja con los datos nuevos.
+  function dibujar() { if (!panel) render(); }
 
   // ---------- Consultas sobre los datos ----------
-  const categoria = (id) => datos.categorias.find((c) => c.id === id);
   const pareja = (id) => datos.parejas.find((p) => p.id === id);
   const partido = (id) => datos.partidos.find((m) => m.id === id);
-  const grupos = (cat) => [...new Set(datos.parejas.filter((p) => p.categoria === cat).map((p) => p.grupo))].sort();
-  const parejasDe = (cat, g) => datos.parejas.filter((p) => p.categoria === cat && p.grupo === g).sort((a, b) => a.posicion - b.posicion);
-  const partidosDe = (cat, g) => datos.partidos.filter((m) => m.categoria === cat && m.fase === "grupo" && m.grupo === g);
-  const sets = (m) => (Array.isArray(m.sets) ? m.sets : []).concat([["", ""], ["", ""], ["", ""]]).slice(0, 3);
-
-  // Sets y games ganados. Un set con más de 7 puntos es súper tie-break (cuenta como 1 game).
-  function resultado(m) {
-    let sa = 0, sb_ = 0, ga = 0, gb = 0;
-    for (const s of sets(m)) {
-      if (s[0] === "" || s[1] === "" || s[0] == null || s[1] == null) continue;
-      const x = +s[0], y = +s[1];
-      if (x === y) continue;
-      if (x > y) sa++; else sb_++;
-      if (Math.max(x, y) > 7) { if (x > y) ga++; else gb++; } else { ga += x; gb += y; }
-    }
-    return { sa, sb: sb_, ga, gb };
-  }
-  // 0 = gana pareja A, 1 = gana pareja B, -1 = sin ganador
-  function ganador(m) {
-    if (!m || m.estado !== "finalizado") return -1;
-    const r = resultado(m);
-    return r.sa > r.sb ? 0 : r.sb > r.sa ? 1 : -1;
-  }
-  // Las dos parejas de un partido (la final sale de los ganadores de las semis)
-  function equipos(m) {
-    if (m.fase === "final") return [ganadorId(partido(m.categoria + "-semi1")), ganadorId(partido(m.categoria + "-semi2"))];
-    return [m.pareja_a || "", m.pareja_b || ""];
-  }
-  function ganadorId(m) { const g = ganador(m); return g < 0 ? "" : equipos(m)[g]; }
-  function nombre(m, id, i) {
-    const p = pareja(id);
-    if (p) return p.nombre;
-    return m.fase === "final" ? "Ganador semifinal " + (i + 1) : "Por definir";
-  }
-
-  // ---------- Clasificación ----------
-  const comparar = (x, y) => (y.pg - x.pg) || ((y.sf - y.sc) - (x.sf - x.sc)) || ((y.gf - y.gc) - (x.gf - x.gc));
-
-  function clasificacion(cat, g) {
-    const filas = parejasDe(cat, g).map((p) => ({ id: p.id, grupo: g, pos: p.posicion, nombre: p.nombre, pj: 0, pg: 0, sf: 0, sc: 0, gf: 0, gc: 0 }));
-    const fila = (id) => filas.find((f) => f.id === id);
-    const jugados = partidosDe(cat, g).filter((m) => m.estado === "finalizado");
-    for (const m of jugados) {
-      const A = fila(m.pareja_a), B = fila(m.pareja_b);
-      if (!A || !B) continue;
-      const r = resultado(m);
-      A.pj++; B.pj++;
-      A.sf += r.sa; A.sc += r.sb; B.sf += r.sb; B.sc += r.sa;
-      A.gf += r.ga; A.gc += r.gb; B.gf += r.gb; B.gc += r.ga;
-      if (r.sa > r.sb) A.pg++; else if (r.sb > r.sa) B.pg++;
-    }
-    // Desempate final: enfrentamiento directo
-    const directo = (x, y) => {
-      const m = jugados.find((m) => (m.pareja_a === x.id && m.pareja_b === y.id) || (m.pareja_a === y.id && m.pareja_b === x.id));
-      const w = ganador(m);
-      if (w < 0) return 0;
-      return (w === 0 ? m.pareja_a : m.pareja_b) === x.id ? -1 : 1;
-    };
-    return filas.sort((x, y) => comparar(x, y) || directo(x, y) || x.pos - y.pos);
-  }
-
-  // Cruces de semifinales según el formato de la categoría
-  function cruces(cat) {
-    const c = categoria(cat);
-    const tablas = grupos(cat).map((g) => clasificacion(cat, g));
-    if (c.formato === "mejor_segundo") {
-      const orden = (x, y) => comparar(x, y) || x.grupo.localeCompare(y.grupo);
-      const primeros = tablas.map((t) => t[0]).sort(orden);
-      const mejor2 = tablas.map((t) => t[1]).sort(orden)[0];
-      // El mejor primero juega contra el mejor segundo, salvo que sean del mismo grupo
-      return mejor2.grupo === primeros[0].grupo
-        ? [[primeros[0], primeros[2]], [primeros[1], mejor2]]
-        : [[primeros[0], mejor2], [primeros[1], primeros[2]]];
-    }
-    // dos_primeros: 1ºA vs 2ºB y 1ºB vs 2ºA
-    return [[tablas[0][0], tablas[1][1]], [tablas[1][0], tablas[0][1]]];
-  }
+  const nombre = (id) => { const p = pareja(id); return p ? p.jugador1 + " / " + p.jugador2 : "—"; };
+  const hayCalendario = () => datos.partidos.length > 0;
 
   // ---------- Piezas de la página ----------
-  const orden = (m) => ({ viernes: "0", sabado: "1", domingo: "2" }[m.dia] || "3") + (m.hora || "99:99") + String(m.orden).padStart(3, "0");
-  const porHora = (a, b) => orden(a).localeCompare(orden(b));
-  const titulo = (m) => (m.fase === "grupo" ? "Grupo " + m.grupo : FASES[m.fase] || m.fase);
-  const cuando = (m) => [DIAS[m.dia], m.hora ? String(m.hora).slice(0, 5) : ""].filter(Boolean).join(" ");
-
   function filasMarcador(m) {
-    const [a, b] = equipos(m), w = ganador(m);
-    const jugados = sets(m).filter((s) => s[0] !== "" && s[1] !== "" && s[0] != null && s[1] != null);
-    const fila = (id, i) =>
-      '<div class="tr' + (w === i ? " win" : "") + '"><span class="tn">' + esc(nombre(m, id, i)) + "</span>" +
-      jugados.map((s) => "<b>" + esc(s[i]) + "</b>").join("") + "</div>";
-    return fila(a, 0) + fila(b, 1);
+    const ok = jugado(m);
+    const fila = (id, puntos, rival) =>
+      '<div class="tr' + (ok && puntos > rival ? " win" : "") + '"><span class="tn">' + esc(nombre(id)) + "</span>" +
+      (ok ? "<b>" + puntos + "</b>" : "") + "</div>";
+    return fila(m.pareja_a, m.puntos_a, m.puntos_b) + fila(m.pareja_b, m.puntos_b, m.puntos_a);
   }
 
   function tarjetaPartido(m) {
-    const info = [cuando(m), m.cancha ? "Cancha " + m.cancha : ""].filter(Boolean).join(" · ");
-    return '<div class="m st-' + (m.estado === "en_juego" ? "live" : m.estado) + '"><div class="mh"><span>' + esc(titulo(m)) + "</span>" +
-      (info ? "<span>" + esc(info) + "</span>" : "") +
-      '<span class="bd ' + (m.estado === "en_juego" ? "live" : m.estado === "finalizado" ? "done" : "") + '">' + esc(ESTADOS[m.estado] || m.estado) + "</span></div>" +
+    return '<div class="m"><div class="mh"><span>Cancha ' + m.cancha + '</span><span class="bd' + (jugado(m) ? " done" : "") + '">' + (jugado(m) ? "Jugado" : "Pendiente") + "</span></div>" +
       filasMarcador(m) +
-      (esAdmin ? '<button type="button" class="edit alt" data-abrir="partido" data-id="' + esc(m.id) + '">Editar partido</button>' : "") +
+      (esAdmin ? '<button type="button" class="edit alt" data-abrir="puntos" data-id="' + m.id + '">' + (jugado(m) ? "Corregir puntos" : "Cargar puntos") + "</button>" : "") +
       "</div>";
   }
 
-  // Tarjeta de cada cancha: el partido en juego o, si no hay, el próximo
+  // Cada cancha muestra su primer partido sin puntos
   function tarjetaCancha(n) {
-    const enCancha = datos.partidos.filter((m) => Number(m.cancha) === n);
-    const ahora = enCancha.find((m) => m.estado === "en_juego");
-    const proximo = enCancha.filter((m) => m.estado === "pendiente").sort(porHora)[0];
-    const etiqueta = (m) => esc((categoria(m.categoria) || {}).nombre + " · " + titulo(m));
-    let cuerpo;
-    if (ahora) {
-      cuerpo = '<span class="tag">En juego · ' + etiqueta(ahora) + '</span><div class="sb">' + filasMarcador(ahora) + "</div>";
-    } else if (proximo) {
-      cuerpo = '<span class="tag prox">Próximo' + (cuando(proximo) ? " · " + esc(cuando(proximo)) : "") + " · " + etiqueta(proximo) + '</span><div class="sb">' + filasMarcador(proximo) + "</div>";
-    } else {
-      cuerpo = '<p class="free">Sin partidos asignados</p>';
+    const m = datos.partidos.find((x) => x.cancha === n && !jugado(x));
+    return '<article class="court"><h2>Cancha ' + n + "</h2>" + (m
+      ? '<span class="tag prox">Turno ' + m.turno + '</span><div class="sb">' + filasMarcador(m) + "</div>" +
+        (esAdmin ? '<button type="button" class="cargar" data-abrir="puntos" data-id="' + m.id + '">Cargar puntos</button>' : "")
+      : '<p class="free">No quedan partidos</p>') + "</article>";
+  }
+
+  function vistaTabla() {
+    if (!datos.parejas.length) return '<h2>Clasificación</h2><p class="vacio">Todavía no hay parejas anotadas.</p>';
+    const filas = clasificar(datos.parejas, datos.partidos);
+    const hechos = datos.partidos.filter(jugado).length;
+    const terminado = hayCalendario() && hechos === datos.partidos.length;
+    return "<h2>Clasificación</h2>" +
+      (terminado ? '<div class="champ"><span>Primer puesto</span><div class="big">' + esc(nombre(filas[0].id)) + "</div></div>" : "") +
+      (hayCalendario() ? '<p class="note">' + hechos + " de " + datos.partidos.length + " partidos jugados</p>" : "") +
+      '<div class="grp"><table class="tabla"><thead><tr><th>#</th><th>Pareja</th><th title="Partidos jugados">PJ</th><th title="Partidos ganados">PG</th><th title="Partidos perdidos">PP</th><th title="Diferencia de puntos">Dif</th><th title="Puntos a favor">Pts</th></tr></thead><tbody>' +
+      filas.map((f, i) => '<tr class="' + (i === 0 && hechos ? "q" : "") + '"><td>' + (i + 1) + "</td><td>" + esc(nombre(f.id)) + "</td><td>" + f.pj + "</td><td>" + f.pg + "</td><td>" + f.pp + "</td><td>" + conSigno(f.pf - f.pc) + "</td><td><strong>" + f.pf + "</strong></td></tr>").join("") +
+      "</tbody></table></div>" +
+      '<p class="note">Cada partido reparte ' + PUNTOS + " puntos y cada pareja suma los que gana. Desempate: partidos ganados y, si empatan dos parejas, el partido entre ellas.</p>";
+  }
+
+  function vistaPartidos() {
+    if (!hayCalendario()) {
+      return '<h2>Partidos</h2><p class="vacio">El calendario todavía no está creado.</p>' +
+        (esAdmin ? '<p><button type="button" data-abrir="calendario"' + (datos.parejas.length < 2 ? " disabled" : "") + ">Crear calendario</button></p>" : "");
     }
-    return '<article class="court"><h2>Cancha ' + n + "</h2>" + cuerpo + "</article>";
-  }
-
-  // ---------- Filtros (día y pareja) ----------
-  const DIAS_FILTRO = [["", "Todos"], ["viernes", "Vie"], ["sabado", "Sáb"], ["domingo", "Dom"]];
-  function pasaFiltro(m) {
-    if (filtroDia && m.dia !== filtroDia) return false;
-    if (filtroPareja) { const [a, b] = equipos(m); if (a !== filtroPareja && b !== filtroPareja) return false; }
-    return true;
-  }
-  function htmlFiltros(cat) {
-    const ops = grupos(cat).map((g) => '<optgroup label="Grupo ' + esc(g) + '">' +
-      parejasDe(cat, g).map((p) => '<option value="' + esc(p.id) + '"' + (p.id === filtroPareja ? " selected" : "") + ">" + esc(p.nombre) + "</option>").join("") +
-      "</optgroup>").join("");
-    return '<div class="filtros"><div class="chips" role="group" aria-label="Filtrar por día">' +
-      DIAS_FILTRO.map(([v, t]) => '<button type="button" class="chip" data-dia="' + v + '" aria-pressed="' + (v === filtroDia) + '">' + t + "</button>").join("") +
-      '</div><select class="fpareja" data-filtro-pareja aria-label="Filtrar por pareja"><option value="">👥 Todas las parejas</option>' + ops + "</select>" +
-      (filtroDia || filtroPareja ? '<button type="button" class="limpiar" data-limpiar>✕ Quitar filtros</button>' : "") + "</div>";
-  }
-  const sinPartidos = '<p class="vacio">No hay partidos con este filtro.</p>';
-
-  function vistaCategoria(cat) {
-    const c = categoria(cat);
-    const hayResultados = datos.partidos.some((m) => m.categoria === cat && m.fase === "grupo" && m.estado === "finalizado");
-    const clasificados = new Set(hayResultados ? cruces(cat).flat().map((f) => f.id) : []);
-    const grupoPareja = filtroPareja && pareja(filtroPareja) ? pareja(filtroPareja).grupo : "";
-
-    let h = htmlFiltros(cat) + '<h2>Fase de grupos</h2><div class="grps">' + grupos(cat).filter((g) => !grupoPareja || g === grupoPareja).map((g) => {
-      const tabla = clasificacion(cat, g);
-      const todos = partidosDe(cat, g);
-      const ms = todos.filter(pasaFiltro).sort(porHora);
-      const terminado = todos.length && todos.every((m) => m.estado === "finalizado");
-      const clase = (f) => [clasificados.has(f.id) ? "q" : "", f.id === filtroPareja ? "sel" : ""].filter(Boolean).join(" ");
-      return '<section class="grp"><h3>Grupo ' + esc(g) + (terminado ? '<span class="ok">Terminado</span>' : "") + "</h3>" +
-        '<table><thead><tr><th>#</th><th>Pareja</th><th title="Partidos jugados">PJ</th><th title="Partidos ganados">PG</th><th title="Diferencia de sets">Sets</th><th title="Diferencia de games">Gm</th></tr></thead><tbody>' +
-        tabla.map((f, i) => "<tr" + (clase(f) ? ' class="' + clase(f) + '"' : "") + "><td>" + (i + 1) + "</td><td>" + esc(f.nombre) + "</td><td>" + f.pj + "</td><td>" + f.pg + "</td><td>" + conSigno(f.sf - f.sc) + "</td><td>" + conSigno(f.gf - f.gc) + "</td></tr>").join("") +
-        '</tbody></table><div class="ms">' + (ms.length ? ms.map(tarjetaPartido).join("") : sinPartidos) + "</div></section>";
-    }).join("") + "</div>" +
-      '<p class="note">' + (c.formato === "mejor_segundo" ? "Clasifican el primero de cada grupo y el mejor segundo." : "Clasifican los dos primeros de cada grupo.") +
-      " La barra amarilla marca quién clasifica ahora mismo (provisional hasta que termine el grupo). Desempate: partidos ganados, diferencia de sets, diferencia de games y enfrentamiento directo.</p>";
-
-    const s1 = partido(cat + "-semi1"), s2 = partido(cat + "-semi2"), fin = partido(cat + "-final");
-    if (s1 && s2 && fin) {
-      const campeon = ganadorId(fin);
-      const semis = [s1, s2].filter(pasaFiltro), finalOk = pasaFiltro(fin);
-      h += "<h2>Semifinales y final</h2>" +
-        (esAdmin ? '<p><button type="button" data-abrir="semis" data-cat="' + esc(cat) + '">Definir cruces de semifinales</button></p>' : "") +
-        (semis.length || finalOk
-          ? '<div class="br"><div class="ms">' + semis.map(tarjetaPartido).join("") + '</div><div class="ms">' + (finalOk ? tarjetaPartido(fin) : "") +
-            (campeon ? '<div class="champ"><span>Campeones de ' + esc(c.nombre) + '</span><div class="big">' + esc(nombre(fin, campeon, 0)) + "</div></div>" : "") +
-            "</div></div>"
-          : sinPartidos);
+    const ops = datos.parejas.map((p) => '<option value="' + p.id + '"' + (p.id === filtroPareja ? " selected" : "") + ">" + esc(nombre(p.id)) + "</option>").join("");
+    let h = "<h2>Partidos</h2>" + '<select class="fpareja" data-filtro-pareja aria-label="Filtrar por pareja"><option value="0">Todas las parejas</option>' + ops + "</select>";
+    for (const turno of [...new Set(datos.partidos.map((m) => m.turno))]) {
+      const todos = datos.partidos.filter((m) => m.turno === turno);
+      const ms = todos.filter((m) => !filtroPareja || m.pareja_a === filtroPareja || m.pareja_b === filtroPareja);
+      if (ms.length) h += '<h3 class="turno">Turno ' + turno + '</h3><div class="grps">' + ms.map(tarjetaPartido).join("") + "</div>";
     }
-    return h;
+    return h + (esAdmin ? '<p><button type="button" class="alt" data-abrir="confirmar" data-accion="calendario">Borrar calendario</button></p>' : "");
+  }
+
+  function vistaParejas() {
+    const editable = esAdmin && !hayCalendario();
+    return "<h2>Parejas (" + datos.parejas.length + ")</h2>" +
+      (editable
+        ? '<form class="alta" data-form="alta"><label>Jugador 1<input id="alta-1" name="j1" maxlength="30" autocomplete="off" required></label><label>Jugador 2<input name="j2" maxlength="30" autocomplete="off" required></label><button>Anotar pareja</button></form>'
+        : "") +
+      (datos.parejas.length
+        ? '<ol class="lista">' + datos.parejas.map((p, i) => "<li><span>" + (i + 1) + ". " + esc(nombre(p.id)) + "</span>" +
+            (esAdmin ? '<button type="button" class="alt" data-abrir="pareja" data-id="' + p.id + '">Editar</button>' : "") + "</li>").join("") + "</ol>"
+        : '<p class="vacio">Todavía no hay parejas anotadas.</p>') +
+      (editable && datos.parejas.length > 1 ? '<p><button type="button" data-abrir="calendario">Crear calendario</button></p>' : "") +
+      (esAdmin && hayCalendario() ? '<p class="note">Para añadir o quitar parejas, borra antes el calendario en la pestaña Partidos.</p>' : "");
   }
 
   // ---------- Paneles (se abren desde abajo en el móvil) ----------
-  const botones = (name, opciones, valor) =>
-    '<div class="seg" role="radiogroup">' + opciones.map(([v, t]) =>
-      '<label><input type="radio" name="' + name + '" value="' + esc(v) + '"' + (String(v) === String(valor ?? "") ? " checked" : "") + "><span>" + esc(t) + "</span></label>").join("") + "</div>";
-  const desplegable = (name, opciones, valor) =>
-    '<select name="' + name + '">' + opciones.map(([v, t]) => '<option value="' + esc(v) + '"' + (String(v) === String(valor ?? "") ? " selected" : "") + ">" + esc(t) + "</option>").join("") + "</select>";
   const cabecera = (t) => '<div class="shd"><h3>' + t + '</h3><button type="button" class="x" data-cerrar aria-label="Cerrar">×</button></div>';
-  const acciones = (txt) => '<div class="acts"><button type="button" class="alt" data-cerrar>Cancelar</button><button>' + txt + "</button></div>";
+  const acciones = (txt) => '<p class="err" data-error role="alert"></p><div class="acts"><button type="button" class="alt" data-cerrar>Cancelar</button><button>' + txt + "</button></div>";
+  const opciones = (lista, valor) => lista.map(([v, t]) => '<option value="' + v + '"' + (v === valor ? " selected" : "") + ">" + esc(t) + "</option>").join("");
+
+  function resumenCalendario(canchas, porPareja) {
+    const ms = crearCalendario(datos.parejas.map((p) => p.id), canchas, porPareja);
+    return ms.length + " partidos en " + ms[ms.length - 1].turno + " turnos.";
+  }
 
   function htmlPanel() {
     if (!panel) return "";
     let f = "";
     if (panel.tipo === "login") {
-      f = '<form class="sheet" data-form="login">' + cabecera("Acceso organizador") +
-        '<label>Usuario<input id="lg-u" name="usuario" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>' +
-        '<label>Clave<input name="clave" type="password" autocomplete="current-password" required></label>' +
-        (errorLogin ? '<p class="err">' + esc(errorLogin) + "</p>" : "") + acciones("Entrar") + "</form>";
-    } else if (panel.tipo === "partido") {
-      const m = partido(panel.id), [a, b] = equipos(m), na = nombre(m, a, 0), nb = nombre(m, b, 1), s = sets(m);
-      f = '<form class="sheet" data-form="partido" data-id="' + esc(m.id) + '">' + cabecera(esc((categoria(m.categoria) || {}).nombre + " · " + titulo(m))) +
-        '<div class="vs">' + esc(na) + ' <span style="color:var(--mut)">vs</span> ' + esc(nb) + "</div>" +
-        "<label>Estado</label>" + botones("estado", [["pendiente", "Pendiente"], ["en_juego", "En juego"], ["finalizado", "Finalizado"]], m.estado) +
-        "<label>Cancha</label>" + botones("cancha", [["", "Sin cancha"], ["1", "Cancha 1"], ["2", "Cancha 2"]], m.cancha) +
-        '<div class="f2"><label>Día' + desplegable("dia", [["", "—"], ["viernes", "Viernes"], ["sabado", "Sábado"], ["domingo", "Domingo"]], m.dia) + "</label>" +
-        '<label>Hora<input type="time" name="hora" value="' + esc(m.hora ? String(m.hora).slice(0, 5) : "") + '"></label></div>' +
-        '<div class="sets"><span>Marcador</span><span>Set 1</span><span>Set 2</span><span>Set 3</span>' +
-        [na, nb].map((n, i) => '<span class="pn">' + esc(n) + "</span>" + [0, 1, 2].map((j) =>
-          '<input name="s' + j + i + '" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="' + esc(s[j][i]) + '" aria-label="Set ' + (j + 1) + " " + esc(n) + '">').join("")).join("") +
-        '</div><p class="note" style="margin:0">El tercer set puede ser súper tie-break (por ejemplo 10-8). Deja vacíos los sets que no se jueguen.</p>' +
-        acciones("Guardar") + "</form>";
-    } else if (panel.tipo === "parejas") {
-      f = '<form class="sheet" data-form="parejas">' + cabecera("Nombres de las parejas") +
-        datos.categorias.map((c) => '<h3 style="font-size:24px">' + esc(c.nombre) + "</h3>" + grupos(c.id).map((g) =>
-          "<fieldset><legend>Grupo " + esc(g) + "</legend>" + parejasDe(c.id, g).map((p) =>
-            '<input name="p:' + esc(p.id) + '" value="' + esc(p.nombre) + '" placeholder="Ej.: García / López" aria-label="' + esc(c.nombre + " grupo " + g + " pareja " + p.posicion) + '">').join("") +
-          "</fieldset>").join("")).join("") +
-        acciones("Guardar parejas") + "</form>";
+      f = cabecera("Acceso organizador") +
+        '<label>Usuario<input name="usuario" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required data-foco></label>' +
+        '<label>Clave<input name="clave" type="password" autocomplete="current-password" required></label>' + acciones("Entrar");
     } else if (panel.tipo === "nombre") {
-      f = '<form class="sheet" data-form="nombre">' + cabecera("Nombre del torneo") +
-        '<label>Nombre<input id="nm-t" name="torneo" value="' + esc(datos.torneo.nombre) + '" maxlength="80" required></label>' +
-        acciones("Guardar nombre") + "</form>";
-    } else if (panel.tipo === "semis") {
-      const cat = panel.cat, c = categoria(cat), s1 = partido(cat + "-semi1"), s2 = partido(cat + "-semi2");
-      const ops = [["", "Por definir"]].concat(datos.parejas.filter((p) => p.categoria === cat).map((p) => [p.id, p.nombre + " (Grupo " + p.grupo + ")"]));
-      f = '<form class="sheet" data-form="semis" data-cat="' + esc(cat) + '">' + cabecera("Semifinales · " + esc(c.nombre)) +
-        '<button type="button" class="alt" data-auto="' + esc(cat) + '">Rellenar con la clasificación actual</button>' +
-        "<fieldset><legend>Semifinal 1</legend>" + desplegable("s1a", ops, s1.pareja_a) + desplegable("s1b", ops, s1.pareja_b) + "</fieldset>" +
-        "<fieldset><legend>Semifinal 2</legend>" + desplegable("s2a", ops, s2.pareja_a) + desplegable("s2b", ops, s2.pareja_b) + "</fieldset>" +
-        '<p class="note" style="margin:0">La final se rellena sola con los ganadores de las semifinales.</p>' +
-        acciones("Guardar cruces") + "</form>";
+      f = cabecera("Nombre del torneo") +
+        '<label>Nombre<input name="torneo" value="' + esc(datos.torneo.nombre) + '" maxlength="80" required data-foco></label>' + acciones("Guardar nombre");
+    } else if (panel.tipo === "pareja") {
+      const p = pareja(panel.id);
+      f = cabecera("Editar pareja") +
+        '<label>Jugador 1<input name="j1" value="' + esc(p.jugador1) + '" maxlength="30" autocomplete="off" required></label>' +
+        '<label>Jugador 2<input name="j2" value="' + esc(p.jugador2) + '" maxlength="30" autocomplete="off" required></label>' +
+        (hayCalendario() ? "" : '<button type="button" class="alt" data-abrir="confirmar" data-accion="pareja" data-id="' + p.id + '">Quitar pareja</button>') +
+        acciones("Guardar");
+    } else if (panel.tipo === "calendario") {
+      const n = datos.parejas.length, ks = opcionesPorPareja(n), canchas = datos.torneo.canchas;
+      f = cabecera("Crear calendario") + "<p class=\"vs\">" + n + " parejas anotadas</p>" +
+        '<label>Canchas<select name="canchas">' + opciones(Array.from({ length: 12 }, (_, i) => [i + 1, String(i + 1)]), canchas) + "</select></label>" +
+        '<label>Partidos por pareja<select name="porPareja">' + opciones(ks.map((k) => [k, k === n - 1 ? k + " (todas contra todas)" : String(k)]).reverse(), n - 1) + "</select></label>" +
+        '<p class="note" data-resumen style="margin:0">' + resumenCalendario(canchas, n - 1) + "</p>" + acciones("Crear calendario");
+    } else if (panel.tipo === "puntos") {
+      const m = partido(panel.id);
+      f = cabecera("Turno " + m.turno + " · Cancha " + m.cancha) +
+        '<div class="puntos">' + [["a", m.pareja_a, m.puntos_a], ["b", m.pareja_b, m.puntos_b]].map(([k, id, v]) =>
+          "<label><span>" + esc(nombre(id)) + '</span><input name="' + k + '" type="number" inputmode="numeric" min="0" max="' + PUNTOS + '" step="1" value="' + (v ?? "") + '" required></label>').join("") + "</div>" +
+        '<p class="note" style="margin:0">Escribe los puntos de una pareja y los de la otra se completan hasta ' + PUNTOS + ".</p>" +
+        (jugado(m) ? '<button type="button" class="alt" data-abrir="confirmar" data-accion="puntos" data-id="' + m.id + '">Borrar resultado</button>' : "") +
+        acciones("Guardar puntos");
+    } else if (panel.tipo === "confirmar") {
+      const [t, txt, boton] = {
+        calendario: ["Borrar calendario", "Se borran todos los partidos y los puntos cargados. Las parejas se quedan.", "Borrar calendario"],
+        pareja: ["Quitar pareja", nombre(panel.id) + " deja de estar en el torneo.", "Quitar pareja"],
+        puntos: ["Borrar resultado", "El partido vuelve a quedar pendiente.", "Borrar resultado"],
+      }[panel.accion];
+      f = cabecera(t) + '<p class="vs">' + esc(txt) + "</p>" + acciones(boton);
     }
-    return '<div class="ov" data-fondo>' + f + "</div>";
+    return '<div class="ov" data-fondo><form class="sheet" data-form="' + panel.tipo + '">' + f + "</form></div>";
   }
 
   // ---------- Dibujar toda la página ----------
   function render() {
-    pendienteRedibujar = false;
     if (!cargado) return;
-    const cat = pestaña;
+    // Conserva lo escrito en el alta de parejas si llega una actualización en vivo
+    const alta = root.querySelector('[data-form="alta"]');
+    const escrito = alta && [alta.elements.j1.value, alta.elements.j2.value];
+    const foco = alta && alta.contains(document.activeElement) ? document.activeElement.name : "";
+    const canchas = [...new Set(datos.partidos.map((m) => m.cancha))].sort((a, b) => a - b);
     root.innerHTML =
-      (esAdmin ? '<div class="abar"><div class="wrap"><strong>Modo organizador</strong><button type="button" data-abrir="parejas">Parejas</button><button type="button" data-abrir="nombre">Nombre del torneo</button><button type="button" data-salir>Salir</button></div></div>' : "") +
-      '<header class="top"><div class="wrap"><h1>' + esc(datos.torneo.nombre) +
-      (esAdmin ? ' <button type="button" class="lapiz" data-abrir="nombre" aria-label="Editar nombre del torneo">✏️</button>' : "") + "</h1>" +
+      (esAdmin ? '<div class="abar"><div class="wrap"><strong>Modo organizador</strong><button type="button" data-abrir="nombre">Nombre del torneo</button><button type="button" data-salir>Salir</button></div></div>' : "") +
+      '<header class="top"><div class="wrap"><h1>' + esc(datos.torneo.nombre) + "</h1>" +
       '<div class="subrow"><p class="sub">' + esc(CFG.SUBTITULO || "Resultados en directo") + '</p><button type="button" class="refresh" data-recargar>↻ Actualizar resultados</button></div>' +
       (conectado ? "" : '<p class="conn off">Sin conexión. Reintentando…</p>') +
-      '<div class="courts">' + tarjetaCancha(1) + tarjetaCancha(2) + "</div></div></header>" +
+      (canchas.length ? '<div class="courts">' + canchas.map(tarjetaCancha).join("") + "</div>" : "") + "</div></header>" +
       '<main class="wrap' + (esAdmin ? " has-abar" : "") + '"><nav class="tabs">' +
-      datos.categorias.map((c) => '<button class="tab" data-pestana="' + esc(c.id) + '" aria-selected="' + (c.id === cat) + '">' + esc(c.nombre) + "</button>").join("") +
-      "</nav>" + (cat ? vistaCategoria(cat) : "") + "</main>" +
+      PESTANAS.map(([v, t]) => '<button class="tab" data-pestana="' + v + '" aria-selected="' + (v === pestana) + '">' + t + "</button>").join("") + "</nav>" +
+      { tabla: vistaTabla, partidos: vistaPartidos, parejas: vistaParejas }[pestana]() + "</main>" +
       '<footer class="wrap">Los resultados se actualizan solos, no hace falta recargar.' +
       (esAdmin ? "" : '<br><button type="button" class="alt" data-abrir="login">Acceso organizador</button>') + "</footer>" +
       htmlPanel();
+    const nueva = root.querySelector('[data-form="alta"]');
+    if (nueva && escrito) {
+      [nueva.elements.j1.value, nueva.elements.j2.value] = escrito;
+      if (foco) nueva.elements[foco].focus();
+    }
     document.body.classList.toggle("lock", !!panel);
     ajustarBarra();
   }
@@ -354,22 +248,22 @@
   function abrir(p) {
     panel = p;
     render();
-    if (p.tipo === "login") { const u = document.getElementById("lg-u"); if (u) u.focus(); }
-    if (p.tipo === "nombre") { const t = document.getElementById("nm-t"); if (t) { t.focus(); t.select(); } }
+    const foco = root.querySelector("[data-foco]");
+    if (foco) foco.focus();
   }
-  function cerrar() { panel = null; errorLogin = ""; render(); }
+  function cerrar() { panel = null; render(); }
 
   // ---------- Guardar en Supabase ----------
-  async function ejecutar(promesas, ok) {
-    toast("Guardando…");
-    const res = await Promise.all(promesas);
-    const err = res.find((r) => r.error);
-    if (err) {
-      toast("No se pudo guardar: " + err.error.message, true);
-    } else {
-      toast(ok || "Guardado ✓");
-    }
-    await cargar(); // por si el aviso en vivo tarda
+  const SIN_SESION = "No se guardó. Vuelve a entrar como organizador e inténtalo otra vez.";
+  const TEXTO_ERROR = { 42501: SIN_SESION, PGRST301: SIN_SESION, PGRST303: SIN_SESION, 23505: "Esa pareja ya está anotada.", 23514: "Revisa los datos: hay un valor no permitido.", 23503: "Esa pareja tiene partidos. Borra antes el calendario." };
+
+  // Hace el cambio y devuelve el texto del error, o "" si se guardó.
+  // Supabase no da error si la sesión caducó: simplemente no cambia ninguna fila. Por eso se cuentan.
+  async function escribir(consulta) {
+    const { data, error } = await consulta;
+    if (error) return TEXTO_ERROR[error.code] || "No se pudo guardar: " + error.message;
+    if (Array.isArray(data) && !data.length) return SIN_SESION;
+    return "";
   }
 
   // ---------- Iniciar sesión ----------
@@ -378,88 +272,118 @@
     const { data, error } = await sb.rpc("es_admin");
     esAdmin = !error && data === true;
   }
+  async function entrar(d) {
+    const usuario = String(d.get("usuario") || "").trim().toLowerCase();
+    const email = usuario.includes("@") ? usuario : (CFG.USUARIOS || {})[usuario];
+    if (!email) return "Usuario o clave incorrectos.";
+    const { data, error } = await sb.auth.signInWithPassword({ email, password: String(d.get("clave") || "") });
+    if (error) return "Usuario o clave incorrectos.";
+    await comprobarAdmin(data.session);
+    if (esAdmin) return "";
+    await sb.auth.signOut();
+    return "Este usuario no tiene permiso de organizador (revisa el paso 2-agregar-organizador.sql).";
+  }
 
   // ---------- Eventos ----------
   root.addEventListener("click", async (e) => {
     if (e.target.matches("[data-fondo]")) { cerrar(); return; }
-    const b = e.target.closest("[data-pestana],[data-abrir],[data-cerrar],[data-salir],[data-auto],[data-recargar],[data-dia],[data-limpiar]");
+    const b = e.target.closest("[data-pestana],[data-abrir],[data-cerrar],[data-salir],[data-recargar]");
     if (!b) return;
     if ("recargar" in b.dataset) {
       b.disabled = true; b.textContent = "Actualizando…";
       await cargar();
       toast(conectado ? "Resultados actualizados ✓" : "Sin conexión, inténtalo de nuevo", !conectado);
-      return;
-    }
-    if (b.dataset.pestana) { pestaña = b.dataset.pestana; filtroPareja = ""; guardar("pestana", pestaña); render(); return; }
-    if ("dia" in b.dataset) { filtroDia = b.dataset.dia; render(); return; }
-    if ("limpiar" in b.dataset) { filtroDia = ""; filtroPareja = ""; render(); return; }
-    if ("cerrar" in b.dataset) { cerrar(); return; }
-    if ("salir" in b.dataset) { await sb.auth.signOut(); esAdmin = false; panel = null; render(); toast("Has salido del modo organizador"); return; }
-    if (b.dataset.abrir) { abrir({ tipo: b.dataset.abrir, id: b.dataset.id, cat: b.dataset.cat }); return; }
-    if (b.dataset.auto) {
-      const [x, y] = cruces(b.dataset.auto), f = b.closest("form").elements;
-      f.s1a.value = x[0].id; f.s1b.value = x[1].id; f.s2a.value = y[0].id; f.s2b.value = y[1].id;
-      toast("Cruces rellenados. Revísalos y pulsa Guardar cruces.");
+    } else if (b.dataset.pestana) {
+      pestana = b.dataset.pestana; guardar("pestana", pestana); render();
+    } else if ("cerrar" in b.dataset) {
+      cerrar();
+    } else if ("salir" in b.dataset) {
+      await sb.auth.signOut();
+      esAdmin = false; cerrar(); toast("Has salido del modo organizador");
+    } else {
+      abrir({ tipo: b.dataset.abrir, id: Number(b.dataset.id), accion: b.dataset.accion });
     }
   });
 
   root.addEventListener("change", (e) => {
-    if (e.target.matches("[data-filtro-pareja]")) { filtroPareja = e.target.value; render(); }
+    if (e.target.matches("[data-filtro-pareja]")) { filtroPareja = Number(e.target.value); render(); }
+    const f = e.target.closest('[data-form="calendario"]');
+    if (f) f.querySelector("[data-resumen]").textContent = resumenCalendario(Number(f.elements.canchas.value), Number(f.elements.porPareja.value));
+  });
+  // Al escribir los puntos de una pareja se completan los de la otra
+  root.addEventListener("input", (e) => {
+    const f = e.target.closest('[data-form="puntos"]');
+    if (!f) return;
+    const otro = f.elements[e.target.name === "a" ? "b" : "a"], v = e.target.value;
+    otro.value = /^\d+$/.test(v) && Number(v) <= PUNTOS ? PUNTOS - Number(v) : "";
   });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && panel) cerrar(); });
   addEventListener("resize", ajustarBarra);
 
+  let guardando = false;
   root.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const f = e.target, d = new FormData(f), tipo = f.dataset.form;
-
-    if (tipo === "login") {
-      const usuario = String(d.get("usuario") || "").trim().toLowerCase();
-      const email = usuario.includes("@") ? usuario : (CFG.USUARIOS || {})[usuario];
-      if (!email) { errorLogin = "Usuario o clave incorrectos."; render(); return; }
-      toast("Entrando…");
-      const { data, error } = await sb.auth.signInWithPassword({ email, password: String(d.get("clave") || "") });
-      if (error) { errorLogin = "Usuario o clave incorrectos."; render(); toastEl.style.display = "none"; return; }
-      await comprobarAdmin(data.session);
-      if (!esAdmin) { await sb.auth.signOut(); errorLogin = "Este usuario no tiene permiso de organizador (revisa el paso 2-agregar-organizador.sql)."; render(); return; }
-      panel = null; errorLogin = ""; render(); toast("Modo organizador activado");
+    if (guardando) return;
+    const f = e.target, d = new FormData(f), tipo = f.dataset.form, abierto = panel;
+    const texto = (k) => String(d.get(k) || "").trim();
+    const jugadores = { jugador1: texto("j1"), jugador2: texto("j2") };
+    let error = "", ok = "Guardado ✓";
+    guardando = true;
+    toast(tipo === "login" ? "Entrando…" : "Guardando…");
+    try {
+      if ((tipo === "alta" || tipo === "pareja") && (!jugadores.jugador1 || !jugadores.jugador2)) {
+        error = "Escribe los dos nombres.";
+      } else if (tipo === "login") {
+        error = await entrar(d); ok = "Modo organizador activado";
+      } else if (tipo === "nombre") {
+        error = texto("torneo") ? await escribir(sb.from("torneo").update({ nombre: texto("torneo") }).eq("id", 1).select()) : "Escribe un nombre.";
+      } else if (tipo === "alta") {
+        error = await escribir(sb.from("americano_parejas").insert(jugadores).select()); ok = "Pareja anotada ✓";
+      } else if (tipo === "pareja") {
+        error = await escribir(sb.from("americano_parejas").update(jugadores).eq("id", abierto.id).select());
+      } else if (tipo === "calendario") {
+        const canchas = Number(d.get("canchas"));
+        error = await escribir(sb.rpc("guardar_calendario", {
+          p_partidos: crearCalendario(datos.parejas.map((p) => p.id), canchas, Number(d.get("porPareja"))), p_canchas: canchas,
+        }));
+        ok = "Calendario creado ✓";
+        if (!error) pestana = "partidos";
+      } else if (tipo === "puntos") {
+        error = await escribir(sb.from("americano_partidos").update({ puntos_a: Number(d.get("a")), puntos_b: Number(d.get("b")) }).eq("id", abierto.id).select());
+      } else if (tipo === "confirmar") {
+        const tabla = sb.from(abierto.accion === "pareja" ? "americano_parejas" : "americano_partidos");
+        error = await escribir(
+          abierto.accion === "calendario" ? tabla.delete().gt("id", 0).select()
+            : abierto.accion === "pareja" ? tabla.delete().eq("id", abierto.id).select()
+            : tabla.update({ puntos_a: null, puntos_b: null }).eq("id", abierto.id).select());
+      }
+    } catch (err) {
+      error = "No se pudo guardar: " + err.message;
+    } finally {
+      guardando = false;
+    }
+    if (error) {
+      // El panel sigue abierto con lo que habías escrito
+      const hueco = f.isConnected && f.querySelector("[data-error]");
+      if (hueco) { hueco.textContent = error; toastEl.style.display = "none"; } else toast(error, true);
       return;
     }
-
-    const cambios = [];
-    if (tipo === "partido") {
-      const id = f.dataset.id;
-      cambios.push(sb.from("partidos").update({
-        estado: d.get("estado") || "pendiente",
-        cancha: d.get("cancha") ? Number(d.get("cancha")) : null,
-        dia: d.get("dia") || null,
-        hora: d.get("hora") || null,
-        sets: [0, 1, 2].map((j) => [soloNumeros(d.get("s" + j + "0")), soloNumeros(d.get("s" + j + "1"))]),
-      }).eq("id", id));
-    } else if (tipo === "parejas") {
-      for (const p of datos.parejas) {
-        const v = String(d.get("p:" + p.id) || "").trim().slice(0, 60);
-        if (v && v !== p.nombre) cambios.push(sb.from("parejas").update({ nombre: v }).eq("id", p.id));
-      }
-    } else if (tipo === "nombre") {
-      const t = String(d.get("torneo") || "").trim().slice(0, 80);
-      if (t && t !== datos.torneo.nombre) cambios.push(sb.from("torneo").update({ nombre: t }).eq("id", 1));
-    } else if (tipo === "semis") {
-      const cat = f.dataset.cat;
-      cambios.push(sb.from("partidos").update({ pareja_a: d.get("s1a") || null, pareja_b: d.get("s1b") || null }).eq("id", cat + "-semi1"));
-      cambios.push(sb.from("partidos").update({ pareja_a: d.get("s2a") || null, pareja_b: d.get("s2b") || null }).eq("id", cat + "-semi2"));
-    }
-    panel = null;
-    render();
-    if (cambios.length) await ejecutar(cambios); else toast("No había cambios");
+    toast(ok);
+    if (tipo === "alta") f.reset();
+    if (panel === abierto) panel = null;
+    await cargar(); // por si el aviso en vivo tarda
+    if (tipo === "alta") { const j = document.getElementById("alta-1"); if (j) { j.form.reset(); j.focus(); } }
   });
+
+  // Si la sesión caduca, se sale del modo organizador
+  sb.auth.onAuthStateChange((evento) => { if (evento === "SIGNED_OUT" && esAdmin) { esAdmin = false; dibujar(); } });
 
   // ---------- Tiempo real: cuando alguien guarda, todos se actualizan ----------
   let espera;
   const refrescar = () => { clearTimeout(espera); espera = setTimeout(cargar, 300); };
   sb.channel("torneo-en-vivo")
-    .on("postgres_changes", { event: "*", schema: "public", table: "partidos" }, refrescar)
-    .on("postgres_changes", { event: "*", schema: "public", table: "parejas" }, refrescar)
+    .on("postgres_changes", { event: "*", schema: "public", table: "americano_partidos" }, refrescar)
+    .on("postgres_changes", { event: "*", schema: "public", table: "americano_parejas" }, refrescar)
     .on("postgres_changes", { event: "*", schema: "public", table: "torneo" }, refrescar)
     .subscribe();
 

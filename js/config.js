@@ -18,5 +18,5 @@ window.CONFIG = {
   },
 
   // Texto bajo el título
-  SUBTITULO: "Resultados en directo · 2 canchas",
+  SUBTITULO: "Americano de parejas fijas · Suma 21",
 };
