@@ -1,9 +1,9 @@
 # 🎾 Torneo de pádel · Resultados en directo
 
-Web sencilla para seguir el torneo desde el móvil:
+Web sencilla para seguir desde el móvil un **americano de parejas fijas a suma 21**:
 
-- **El público** ve las 2 canchas en directo, la clasificación de cada grupo, los partidos y las semifinales y la final. No necesita registrarse.
-- **El organizador** entra con usuario y clave para poner los nombres de las parejas, asignar canchas y horas y cargar los resultados.
+- **El público** ve las canchas, los partidos y la clasificación. No necesita registrarse.
+- **El organizador** entra con usuario y clave para anotar las parejas, crear el calendario y cargar los puntos.
 - Todo se guarda en **Supabase**, y cuando alguien guarda un resultado **se actualiza solo en todos los móviles**.
 - La web se publica gratis en **GitHub Pages**.
 
@@ -16,10 +16,13 @@ torneo-padel/
 ├── index.html                     ← la página
 ├── css/estilos.css                ← colores y diseño
 ├── js/config.js                   ← ⚙️ TU CONFIGURACIÓN (el único que tienes que editar)
+├── js/calendario.js               ← calcula el calendario y la clasificación
 ├── js/app.js                      ← la lógica (no hace falta tocarlo)
 └── supabase/
     ├── 1-crear-tablas.sql         ← crea la base de datos
-    └── 2-agregar-organizador.sql  ← da permiso al organizador
+    ├── 2-agregar-organizador.sql  ← da permiso al organizador
+    ├── 3-americano.sql            ← crea las tablas del americano
+    └── 4-limpiar-torneo-anterior.sql ← copia y borra el torneo de 6ª y 7ª
 ```
 
 ---
@@ -36,7 +39,9 @@ torneo-padel/
 2. Abre el archivo `supabase/1-crear-tablas.sql`, copia **todo** y pégalo.
 3. Pulsa **Run**. Debe decir *Success*.
 
-Esto crea las categorías (6ª y 7ª), los grupos, las 16 parejas con nombres de ejemplo y los 24 partidos.
+4. Después del paso 3, haz lo mismo con `supabase/3-americano.sql`.
+
+El archivo 1 también crea datos de ejemplo del formato antiguo (6ª y 7ª), que esta web no muestra. Se quitan con `4-limpiar-torneo-anterior.sql`.
 
 ## ✅ Paso 3 · Crear el usuario organizador
 
@@ -61,7 +66,7 @@ Si usaste otro email en el paso 3, cámbialo también en `USUARIOS` dentro de `c
 
 ## ✅ Paso 5 · Probar en tu ordenador
 
-Haz doble clic en `index.html`. Debes ver el torneo con las parejas de ejemplo.
+Haz doble clic en `index.html`. Debes ver el torneo sin parejas.
 Baja hasta el final, pulsa **Acceso organizador** y entra con:
 
 - **Usuario:** `admin`
@@ -87,22 +92,16 @@ Comparte ese enlace con todo el mundo. 🎉
 
 **Entrar como organizador:** abajo del todo, en **Acceso organizador**, con el usuario `admin` y tu clave. Aparece una barra amarilla arriba.
 
-**Poner los nombres de las parejas:** barra amarilla → **Parejas**. Escribe cada pareja (por ejemplo `García / López`) y pulsa **Guardar parejas**. El nombre del torneo se cambia con el botón **Nombre del torneo** o con el lápiz ✏️ junto al título.
+**Anotar las parejas:** pestaña **Parejas**. Escribe los dos nombres y pulsa **Anotar pareja**.
 
-**Cargar un partido:** en cada partido pulsa **Editar partido**:
-- **Estado:** Pendiente · En juego · Finalizado
-- **Cancha:** 1 o 2. Con *En juego* sale arriba en la tarjeta de la cancha.
-- **Día y hora**
-- **Marcador:** los games de cada set. El 3º puede ser súper tie-break (10-8).
+**Crear el calendario:** cuando estén todas, pulsa **Crear calendario**. Elige las canchas y los partidos por pareja (por defecto, todas contra todas). Con el calendario creado se pueden corregir nombres, pero no añadir ni quitar parejas.
 
-Cuando lo marcas como **Finalizado**, la clasificación se recalcula sola.
-
-**Semifinales:** en cada categoría pulsa **Definir cruces de semifinales → Rellenar con la clasificación actual** y luego **Guardar cruces**. Puedes cambiar los cruces a mano si hace falta. La **final** se rellena sola con los ganadores.
+**Cargar los puntos:** pulsa **Cargar puntos** en la cancha o en el partido. Escribe los de una pareja y los de la otra se completan hasta 21.
 
 ### Reglas que aplica la web
-- **6ª** (grupo A de 4 y grupo B de 3): pasan 1º y 2º de cada grupo. Cruces: 1ºA vs 2ºB y 1ºB vs 2ºA.
-- **7ª** (3 grupos de 3): pasa el 1º de cada grupo y el mejor 2º. El mejor 1º juega contra el mejor 2º; si son del mismo grupo, se cambia el cruce.
-- **Desempate:** partidos ganados → diferencia de sets → diferencia de games → enfrentamiento directo.
+- Los puntos de cada partido suman siempre 21 (por ejemplo 12-9).
+- La clasificación se ordena por puntos a favor.
+- **Desempate:** partidos ganados y, si empatan dos parejas, el partido entre ellas.
 
 ---
 
@@ -110,15 +109,14 @@ Cuando lo marcas como **Finalizado**, la clasificación se recalcula sola.
 
 **¿Otro organizador desde su móvil?** Crea otro usuario (paso 3), añade su email en `2-agregar-organizador.sql` y en `USUARIOS` de `config.js` (por ejemplo `ayudante: "ayudante@example.com"`).
 
-**¿Empezar de cero con otro torneo?** En SQL Editor ejecuta:
+**¿Empezar de cero con otro torneo?** En SQL Editor ejecuta (borra los partidos y las parejas):
 ```sql
-update partidos set estado='pendiente', cancha=null, dia=null, hora=null,
-  sets='[["",""],["",""],["",""]]'::jsonb;
-update partidos set pareja_a=null, pareja_b=null where fase in ('semi1','semi2');
+delete from americano_partidos where id > 0;
+delete from americano_parejas where id > 0;
 ```
 
 **¿Cambiar colores?** En `css/estilos.css`, arriba del todo: `--court` (azul) y `--ball` (amarillo).
 
 **Plan gratuito de Supabase:** si el proyecto pasa una semana sin uso, se pausa. Se reactiva desde el panel de Supabase con un clic.
 
-**¿Cambiaste `app.js`, `config.js` o `estilos.css`?** En `index.html` cambia el número `?v=...` de esas líneas (por ejemplo, pon la fecha y la hora). Así los móviles cargan la versión nueva al instante, sin esperar a que caduque la caché.
+**¿Cambiaste `app.js`, `calendario.js`, `config.js` o `estilos.css`?** En `index.html` cambia el número `?v=...` de esas líneas (por ejemplo, pon la fecha y la hora). Así los móviles cargan la versión nueva al instante, sin esperar a que caduque la caché.
